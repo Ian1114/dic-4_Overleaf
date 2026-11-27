@@ -1,0 +1,30 @@
+\documentclass[conference,a4paper]{IEEEtran}
+\usepackage{iftex}
+\ifXeTeX
+  \usepackage{fontspec}
+  \setmainfont{texgyretermes}[Extension=.otf,UprightFont=*-regular,
+    BoldFont=*-bold,ItalicFont=*-italic,BoldItalicFont=*-bolditalic]
+\fi
+\usepackage{cite,amsmath,amssymb,graphicx,booktabs,tabularx,array,url}
+\usepackage{xurl}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,shapes.geometric}
+\usepackage{algpseudocode}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\begin{document}
+\raggedbottom
+\title{GarbageGo: A Data-Aware Domain AI Agent for Time-Feasible Waste Collection Recommendations}
+\author{\IEEEauthorblockN{Ian.Li}
+\IEEEauthorblockA{Department of Computer Science and Engineering\\
+National Chung Hsing University\\Taichung, Taiwan\\
+Email: chad11141114@gmail.com}}
+\maketitle
+\input{00_abstract}
+\input{01_introduction}
+\input{02_related_work}
+\input{03_proposed_scheme}
+\input{04_experiments}
+\input{05_conclusion}
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+\end{document}

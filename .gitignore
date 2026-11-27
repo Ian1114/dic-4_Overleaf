@@ -1,0 +1,17 @@
+# LaTeX intermediate files
+*.aux
+*.bbl
+*.blg
+*.log
+*.out
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+# Local environments and credentials
+.venv/
+__pycache__/
+.mcp.json
+.env
+.env.*
+.olauth
+**/.olauth

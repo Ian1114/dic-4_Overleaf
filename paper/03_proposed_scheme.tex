@@ -1,0 +1,130 @@
+\section{Proposed Scheme}
+\subsection{Architecture and Module Responsibilities}
+Our development record dated November 22, 2026 selects a modular monolith with Python/FastAPI and PostgreSQL/PostGIS. The planned Android client uses Jetpack Compose and MVVM, with MapLibre and the NLSC electronic map; map usage conditions remain to be confirmed. Valhalla pedestrian routing on OpenStreetMap is selected for walking estimates, and Claude SDK tool calling is selected for orchestration. Local Taichung address matching with TGOS fallback is selected for geocoding. The ETA model and optional RAG remain open decisions. Fig.~\ref{fig:architecture} separates user-facing interaction, knowledge and data retrieval, analytical tools, and recommendation. The logical modules are numbered to correspond to the proposal's nine-component architecture.
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[n/.style={draw,rounded corners,align=center,minimum height=9mm,text width=30mm,font=\small},a/.style={-{Stealth},thick},node distance=6mm and 7mm]
+\node[n] (u) {1. Android user scenario};
+\node[n,right=of u] (i) {2. Location and input};
+\node[n,right=of i] (l) {3. Claude agent (planned)};
+\node[n,right=of l] (d) {4. FastAPI / PostGIS data};
+\node[n,below=of d] (g) {5. GIS / Valhalla};
+\node[n,below=of l] (e) {6. ETA engine};
+\node[n,below=of i] (q) {7. Freshness and risk};
+\node[n,below=of e] (r) {8. Recommendation};
+\node[n,left=of r] (o) {9. MapLibre / fallback};
+\draw[a] (u)--(i);\draw[a](i)--(l);\draw[a](l)--(d);\draw[a](d)--(g);\draw[a](d.south west)--(e.north east);\draw[a](e)--(q);\draw[a](q.south)--(r.north west);\draw[a](e)--(r);\draw[a](g.south)-- ++(0,-.35) -| (r.east);\draw[a](r)--(o);
+\end{tikzpicture}
+\caption{Proposed nine-module logical architecture of GarbageGo. Arrows represent conceptual data dependencies, not deployed interfaces.}\label{fig:architecture}
+\end{figure*}
+\begin{enumerate}
+\item User scenario: identify the resident's collection need and intended departure.
+\item Location and input: obtain authorized location or request clarification; validate query time and collection type.
+\item LLM agent: interpret intent, coordinate retrieval and tools, and explain structured results without generating numerical estimates independently.
+\item Data and rules retrieval: normalize routes, stops, schedules, GPS and collection rules; retain source timestamps and provenance. Optional RAG retrieves official rules, not ETA values.
+\item GIS engine: identify relevant stops and estimate walking time using a pedestrian network when available.
+\item ETA engine: estimate remaining vehicle travel time with schedule, distance-speed or historical methods according to data availability.
+\item Freshness and risk: assess timestamp age, missing fields and estimation uncertainty; flag evidence insufficient for live prediction.
+\item Recommendation: calculate slack, filter infeasible stops and rank supported candidates by shortest walking time, then larger slack, then stable stop identifier. This deterministic ordering is a proposed policy to evaluate, not a validated optimum.
+\item Output and fallback: present a map, evidence, timestamps, reasons and alternatives; abstain when no defensible recommendation exists.
+\end{enumerate}
+\subsection{Time Feasibility Formulation}
+For query time $t_0$ and candidate stop $s$, let $\hat{t}_a(s)$ be the predicted absolute arrival time and define remaining ETA as $E(s)=\hat{t}_a(s)-t_0$. With walking time $W(s)$ and nonnegative safety buffer $B(s)$, all expressed in seconds,
+\begin{equation}
+S(s)=E(s)-W(s)-B(s).
+\label{eq:slack}
+\end{equation}
+The buffer is intended to account for data age, ETA error and walking variability. Its calibration is not yet established. A positive slack identifies a candidate that is feasible under the estimates and selected buffer; zero slack leaves no additional margin; negative slack indicates insufficient estimated time. A freshness gate is necessary because even a large positive slack may be based on unreliable observations.
+
+For illustration only, if a truck is estimated to arrive in 480 s, walking requires 300 s, and the buffer is 60 s, the slack is 120 s. With a walking time of 450 s instead, the slack is $-30$ s. Neither example is a measured experiment. The first candidate may be recommended subject to evidence checks, whereas the second should be excluded or replaced.
+
+\subsection{Eligibility, Freshness, and Conditional Safety}
+Let $A(s)=t_0-t_{\mathrm{obs}}(s)$ denote observation age, where both timestamps use the same time zone. The proposed live gate requires $0\leq A(s)\leq\tau$, a valid vehicle--stop association, acceptable coordinate quality, and supported routing inputs. A future-dated observation is flagged rather than silently treated as fresh. The threshold $\tau$ is a validation parameter, not a property guaranteed by the municipal feed. Query-time estimates must use only observations already collected by $t_0$; the distinction between observation time and ingestion time prevents retrospective leakage.
+
+For candidate eligibility $I(s)\in\{0,1\}$ and evidence validity $V(s)\in\{0,1\}$, define
+\begin{equation}
+\mathcal F=\{s:I(s)=1,\ V(s)=1,\ S(s)>0\}.
+\label{eq:feasible}
+\end{equation}
+Eligibility checks the requested collection type, service day, vehicle assignment and whether service has already ended when such evidence exists. A schedule-only fallback uses a separate provenance value; it must not inherit the freshness or confidence label of live GPS. Invalid or unavailable schedules cause abstention. A finite search over a declared radius and time horizon prevents repeated alternative-search loops. For the set in Eq.~\eqref{eq:feasible}, the proposed policy chooses the shortest supported walking time, breaks ties by larger slack, and then uses a stable stop identifier. The experiments compare this policy with nearest-stop selection; positive slack is a feasibility filter, not a proof of optimality.
+
+The role of the buffer can be stated precisely. Suppose actual remaining truck arrival time $E^*(s)$ and actual walking time $W^*(s)$ obey one-sided bounds
+\begin{align}
+E^*(s)&\geq E(s)-\epsilon_E(s),\\
+W^*(s)&\leq W(s)+\epsilon_W(s).
+\end{align}
+If $B(s)\geq\epsilon_E(s)+\epsilon_W(s)$ and $S(s)>0$, then
+\begin{equation}
+E^*(s)-W^*(s)\geq S(s)>0.
+\label{eq:bound}
+\end{equation}
+Equation~\eqref{eq:bound} follows by subtracting the two bounds and substituting Eq.~\eqref{eq:slack}. It is a conditional algebraic statement: usable bounds, immediate departure and valid service assumptions are required. It provides neither a measured catch probability nor a guarantee under stale data, route changes or unmodeled departures. A validation-residual quantile may inform a candidate buffer, but must not be described as a deterministic bound without supporting evidence. Residents may still catch a vehicle after it arrives if it remains at the stop; the proposed before-arrival target is deliberately conservative because reliable dwell intervals are not yet available.
+
+\subsection{Tool Contract and Failure Handling}
+The proposed domain-agent interface returns a stop identifier, query time, source observation and collection timestamps, ETA seconds, walking seconds, buffer seconds, slack seconds, estimate source, and a reason code. Numeric fields are nullable when unsupported; a missing estimate is never encoded as zero. Reason codes distinguish live-supported advice, schedule-only information, stale GPS, suspect coordinates, routing failure and no feasible stop. The explanation must preserve these labels and values. Location is requested only when the resident authorizes it; otherwise an explicitly entered origin or a clarification is needed. This contract is a proposed runtime design, not an interface implemented by the manuscript MCP server.
+
+\subsection{Flow and Pseudocode}
+Fig.~\ref{fig:flow} and the numbered pseudocode in Fig.~\ref{alg:recommendation} define the proposed control logic. Schedule-derived results are explicitly labeled and are not represented as live tracking. The design does not presume that a fixed threshold or a particular machine learning model has already been validated.
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[font=\scriptsize,b/.style={draw,rounded corners,align=center,text width=29mm,minimum height=6mm},d/.style={draw,diamond,aspect=2.4,align=center,inner sep=1pt,text width=22mm},a/.style={-{Stealth}},node distance=4mm and 3mm]
+\node[b](i){Query and location};
+\node[d,below=of i](v){Valid input?};
+\node[b,right=of v](ask){Ask for input};
+\node[b,below=of v](c){Find candidate stops};
+\node[d,below=of c](f){Fresh evidence?};
+\node[d,right=of f](sc){Schedule supported?};
+\node[b,below=of f](e){Estimate ETA and walk};
+\node[b,right=of e](abst){Abstain with reason};
+\node[b,below=of e](s){Compute slack and risk};
+\node[d,below=of s](p){Feasible stop?};
+\node[b,right=of p](alt){Search alternatives or abstain};
+\node[b,below=of p](o){Rank and explain};
+\draw[a](i)--(v);\draw[a](v)--node[left]{Yes}(c);\draw[a](v)--node[above]{No}(ask);\draw[a](c)--(f);\draw[a](f)--node[left]{Yes}(e);\draw[a](f)--node[above]{No}(sc);
+\draw[a](sc.south west)--node[below left]{Yes}(e.north east);
+\draw[a](sc.south)--node[right]{No}(abst.north);
+\draw[a](e)--(s);\draw[a](s)--(p);\draw[a](p)--node[left]{Yes}(o);\draw[a](p)--node[above]{No}(alt);
+\end{tikzpicture}
+\caption{Decision flow. The fallback branch proceeds to estimation only when schedule evidence is adequate; otherwise it terminates.}\label{fig:flow}
+\end{figure}
+\begin{figure}[t]\centering
+\footnotesize
+\hrule\smallskip
+\textbf{Algorithm 1: Evidence-Gated Stop Recommendation}
+\begin{algorithmic}[1]
+\Require Query $Q$, location $x$, query time $t_0$
+\Ensure Recommendations or explicit abstention
+\State $I\gets$ parse intent from $Q$
+\If{location or intent is invalid}
+\State \Return clarification request
+\EndIf
+\State $C\gets$ retrieve eligible stops for $(x,I)$
+\State $D\gets$ retrieve timestamped vehicle data
+\ForAll{$s\in C$}
+\State Estimate $W(s)$ using GIS
+\State Assess evidence quality for $s$
+\If{live evidence is inadequate}
+\State Use labeled schedule estimate if supported
+\Else
+\State Estimate live remaining ETA $E(s)$
+\EndIf
+\If{required estimates are unsupported}
+\State Mark uncertain; \textbf{continue}
+\EndIf
+\State Calculate $S(s)$ using Eq.~\eqref{eq:slack}
+\State Retain only eligible, supported feasible stops
+\EndFor
+\State Rank retained stops by declared criteria
+\If{no stop is retained}
+\State Search later stops or return abstention
+\EndIf
+\State \Return evidence, reasons, and alternatives
+\end{algorithmic}\smallskip\hrule
+\caption{Proposed pseudocode with line numbers; not an implementation claim.}
+\label{alg:recommendation}\end{figure}
+% Q--V: planned experiments
+
+\subsection{Research Artifact Workflow with MCP and OpenSpec}
+The writing workflow uses a separate local MCP server, \texttt{overleaf-latex-mcp}, for source inspection, atomic file editing, static checks and ZIP export. An MCP-capable authoring client connects over standard input/output to a process whose project root is the local \texttt{paper/} directory. OpenSpec records the manuscript change as a proposal, requirement scenarios, design decisions and a task checklist. Its acceptance scenarios include complete source dependencies, explicit pending experimental results, and exclusion of authentication material from deliverables. Actual tool responses and build evidence are stored outside the compilable source tree.
+
+The authoring MCP is not a deployed component of GarbageGo's resident-facing agent and does not provide truck ETA or pedestrian routing. Local MCP validation and export do not demonstrate cloud synchronization. ZIP upload provides an independent import route; optional authenticated synchronization requires separate account configuration. The local workflow therefore supports reproducibility of the research artifact without implying that the proposed application has been implemented.
