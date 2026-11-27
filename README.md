@@ -2,7 +2,7 @@
 
 作者：Ian.Li · chad11141114@gmail.com
 
-參考 [同組同學的架構](https://github.com/hobartXIII/ICEIB2027)，保留論文、必要素材與操作說明。
+本資料夾包含 GarbageGo 論文、參考素材與操作說明。
 
 ```text
 DIC4-conference-simple/
